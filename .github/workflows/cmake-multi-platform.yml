@@ -64,6 +64,16 @@ jobs:
     - name: Install Clang Format
       if: matrix.os == 'macos-latest'
       run: brew install clang-format
+               
+    - uses: paulhatch/semantic-version@v5.4.0
+      id: version
+      with:
+        major_pattern: "(MAJOR)"
+        minor_pattern: "(MINOR)"
+        version_format: "${major}.${minor}.${patch}"
+        user_format_type: "json"
+        enable_prerelease_mode: true
+        debug: false          
 
     - name: Configure CMake
       # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
@@ -92,13 +102,12 @@ jobs:
             rm -rf ${{ matrix.os }}.zip
             zip -r ${{ matrix.os }}.zip . -i ShaderGen *dxcompiler.* DXCompiler-LICENSE.txt ShaderGen-LICENSE.txt
           }
-         
 
     - name: Release
       uses: softprops/action-gh-release@v2
       if: github.event_name != 'pull_request'
       with:
-        name: latest
-        tag_name: latest-main
+        name: ${{ steps.version.outputs.version }}
+        tag_name: ${{ steps.version.outputs.version_tag }}
         files: ${{ steps.strings.outputs.build-output-dir }}/${{ matrix.os }}.zip
           
