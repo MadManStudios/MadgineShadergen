@@ -96,11 +96,11 @@ jobs:
             if (test-path ${{ matrix.os }}.zip) {
               remove-item ${{ matrix.os }}.zip
             }
-            7z a ${{ matrix.os }}.zip ShaderGen.exe dxcompiler.dll dxcompiler.lib DXCompiler-LICENSE.txt ShaderGen-LICENSE.txt
+            7z a ${{ matrix.os }}.zip ShaderGen.exe dxcompiler.dll dxcompiler.lib DXCompiler-LICENSE.txt ShaderGen-LICENSE.txt dxcapi.h
           }
           else {
             rm -rf ${{ matrix.os }}.zip
-            zip -r ${{ matrix.os }}.zip . -i ShaderGen *dxcompiler.* DXCompiler-LICENSE.txt ShaderGen-LICENSE.txt
+            zip -r ${{ matrix.os }}.zip . -i ShaderGen *dxcompiler.* DXCompiler-LICENSE.txt ShaderGen-LICENSE.txt dxcapi.h
           }
 
     - name: Release

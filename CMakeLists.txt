@@ -84,7 +84,8 @@ add_custom_command(TARGET ShaderGen POST_BUILD
 
 if (WIN32)
 	add_custom_command(TARGET ShaderGen POST_BUILD
-						COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_IMPORT_FILE:dxcompiler> ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+						COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_IMPORT_FILE:dxcompiler> ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}
+						COMMAND ${CMAKE_COMMAND} -E copy ${directxshadercompiler_SOURCE_DIR}/include/dxc/dxcapi.h ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
 endif()
 
 file(COPY_FILE ${directxshadercompiler_SOURCE_DIR}/LICENSE.TXT ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/DXCompiler-LICENSE.txt)
