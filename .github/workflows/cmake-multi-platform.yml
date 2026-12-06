@@ -107,7 +107,7 @@ jobs:
       uses: softprops/action-gh-release@v2
       if: github.event_name != 'pull_request'
       with:
-        name: ${{ steps.version.outputs.version }}
+        name: ${{ steps.version.outputs.version_tag }}
         tag_name: ${{ steps.version.outputs.version_tag }}
         files: ${{ steps.strings.outputs.build-output-dir }}/${{ matrix.os }}.zip
           
