@@ -14,6 +14,8 @@
 
 #include <map>
 
+#include <set>
+
 #include <fstream>
 
 #include <codecvt>
@@ -24,92 +26,11 @@
 
 #include "releaseptr.h"
 
+#include "includehandler.h"
+
 ReleasePtr<IDxcUtils> library;
 ReleasePtr<IDxcCompiler3> compiler;
-ReleasePtr<IDxcIncludeHandler> includeHandler;
-
-class IncludeHandler : public IDxcIncludeHandler {
-
-	volatile std::atomic<ULONG> m_dwRef = { 0 };
-public:
-	ULONG STDMETHODCALLTYPE AddRef() noexcept override {
-
-		return (ULONG)++m_dwRef;
-	}
-	ULONG STDMETHODCALLTYPE Release() override {
-
-		ULONG result = (ULONG)--m_dwRef;
-		if (result == 0) {
-			delete this;
-		}
-		return result;
-	}
-
-	ReleasePtr<IDxcIncludeHandler> defaultIncludeHandler;
-
-	IncludeHandler(ReleasePtr<IDxcIncludeHandler> defaultIncludeHandler) : m_dwRef(0), defaultIncludeHandler(std::move(defaultIncludeHandler)) {
-	}
-
-	HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** ppvObject) override {
-		if (IsEqualIID(iid, __uuidof(IDxcIncludeHandler))) {
-			*(IDxcIncludeHandler**)ppvObject = this;
-			AddRef();
-			return S_OK;
-		}
-
-		return E_NOINTERFACE;
-	}
-
-	HRESULT STDMETHODCALLTYPE LoadSource(
-		_In_ LPCWSTR pFilename,                   // Filename as written in #include statement
-		_COM_Outptr_ IDxcBlob** ppIncludeSource   // Resultant source object for included file
-	) override {
-		HRESULT hr = defaultIncludeHandler->LoadSource(pFilename, ppIncludeSource);
-		if (SUCCEEDED(hr) && ppIncludeSource && *ppIncludeSource) {
-			IDxcBlob* blob = *ppIncludeSource;
-
-			constexpr const char prefix[] = R"(
-#pragma once
-#ifndef __keep
-	#ifdef export
-		#define __keep 1
-	#else
-		#define __keep 0
-	#endif
-#endif
-#if __INCLUDE_LEVEL__ == 1
-#define export 
-#endif
-#line 1
-)";
-
-			constexpr const char suffix[] = R"(
-#if __INCLUDE_LEVEL__ == 1 && __keep == 0
-#undef export
-#endif
-)";
-
-			std::vector<std::byte> bytes;
-			bytes.resize(sizeof(prefix) + sizeof(suffix) - 2 + blob->GetBufferSize());
-
-			std::memcpy(bytes.data(), prefix, sizeof(prefix) - 1);
-			std::memcpy(bytes.data() + sizeof(prefix) - 1, blob->GetBufferPointer(), blob->GetBufferSize());
-			std::memcpy(bytes.data() + sizeof(prefix) - 1 + blob->GetBufferSize(), suffix, sizeof(suffix) - 1);
-
-			IDxcBlobEncoding* outBlob = nullptr;
-
-			blob->Release();
-
-			hr = library->CreateBlob(bytes.data(), bytes.size(), 0, &outBlob);
-			if (FAILED(hr)) {
-				std::cerr << "Warum? " << hr << std::endl;
-			}
-
-			*ppIncludeSource = outBlob;
-		}
-		return hr;
-	}
-};
+ReleasePtr<IncludeHandler> includeHandler;
 
 int usage()
 {
@@ -117,7 +38,7 @@ int usage()
 	return -1;
 }
 
-int generateCPP(const std::wstring& fileName, const std::wstring& outFile, const DxcBuffer& sourceBuffer, std::vector<LPCWSTR> arguments, std::vector<std::wstring> includes, std::map<std::wstring, std::vector<std::wstring>>& profileEntrypoints);
+int generateCPP(const std::wstring& fileName, const std::wstring& outFile, const DxcBuffer& sourceBuffer, std::vector<LPCWSTR> arguments, std::vector<std::wstring> includes, std::map<std::wstring, std::vector<std::wstring>>& profileEntrypoints, bool generateDepFile);
 int transpileGLSL(const std::wstring& fileName, const std::wstring& outFile, IDxcResult* result, const std::wstring& profile);
 int transpileGLSLES(const std::wstring& fileName, const std::wstring& outFile, IDxcResult* result, const std::wstring& profile);
 int transpileHLSL(const std::wstring& fileName, const ReleasePtr<IDxcBlobEncoding>& pSource, const std::wstring& outFile, IDxcResult* result, bool debug, const std::vector<std::wstring>& includes, const std::wstring& profile);
@@ -155,6 +76,7 @@ int main(int argc, char** argv)
 	bool debug = false;
 	bool shaderTarget = false;
 	bool codegenTarget = false;
+	bool generateDepFile = false;
 	for (int i = 3; i < argc; ++i) {
 		if (ARGV_CMP(i, -g)) {
 			debug = true;
@@ -183,6 +105,9 @@ int main(int argc, char** argv)
 		else if (ARGV_CMP(i, -GLSL) || ARGV_CMP(i, -HLSL) || ARGV_CMP(i, -GLSLES) || ARGV_CMP(i, -SPIRV)) {
 			shaderTarget = true;
 		}
+		else if (ARGV_CMP(i, -MD)) {
+			generateDepFile = true;
+		}
 	}
 
 	if (shaderTarget && !codegenTarget && profile.empty()) {
@@ -199,10 +124,10 @@ int main(int argc, char** argv)
 	ReleasePtr<IDxcIncludeHandler> defaultHandler;
 	hr = library->CreateDefaultIncludeHandler(&defaultHandler);
 	CHECK_HR(CreateIncludeHandler);
-	
+
 	IncludeHandler* handler = new IncludeHandler(std::move(defaultHandler));
 	handler->AddRef();
-	includeHandler = ReleasePtr<IDxcIncludeHandler>(handler);
+	includeHandler = ReleasePtr<IncludeHandler>(handler);
 
 	ReleasePtr<IDxcBlobEncoding> pSource;
 	hr = library->LoadFile(sourceFile.c_str(), nullptr, &pSource);
@@ -234,8 +159,7 @@ int main(int argc, char** argv)
 		sourceBuffer.Size = pSource->GetBufferSize();
 		sourceBuffer.Encoding = 0;
 
-
-		int cpp_result = generateCPP(sourceFile, L".", sourceBuffer, arguments, includes, profileEntrypoints);
+		int cpp_result = generateCPP(sourceFile, L".", sourceBuffer, arguments, includes, profileEntrypoints, generateDepFile);
 		if (cpp_result != 0)
 			return cpp_result;
 	}
@@ -323,7 +247,7 @@ int transpile(int argc, char** argv, const std::wstring& profile, const std::wst
 			if (spirv_result != 0)
 				result = spirv_result;
 		}
-		else if (ARGV_CMP(i, -I) || ARGV_CMP(i, -E) || ARGV_CMP(i, -T)) {
+		else if (ARGV_CMP(i, -I) || ARGV_CMP(i, -E) || ARGV_CMP(i, -T) || ARGV_CMP(i, -MD)) {
 			++i;
 		}
 		else if (!ARGV_CMP(i, -g) && !ARGV_CMP(i, -CPP)) {

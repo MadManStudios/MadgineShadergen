@@ -22,9 +22,11 @@
 
 #include "releaseptr.h"
 
+#include "includehandler.h"
+
 extern ReleasePtr<IDxcUtils> library;
 extern ReleasePtr<IDxcCompiler3> compiler;
-extern ReleasePtr<IDxcIncludeHandler> includeHandler;
+extern ReleasePtr<IncludeHandler> includeHandler;
 
 static std::map<std::string, uint32_t> sSemanticLocationMappings{
 	{ "POSITION0", 0 },

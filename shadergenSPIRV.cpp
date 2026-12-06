@@ -22,8 +22,10 @@
 
 #include "releaseptr.h"
 
+#include "includehandler.h"
+
 extern ReleasePtr<IDxcCompiler3> compiler;
-extern ReleasePtr<IDxcIncludeHandler> includeHandler;
+extern ReleasePtr<IncludeHandler> includeHandler;
 
 static constexpr LPCWSTR sIndices[] = {
 	L"0", L"1", L"2", L"3", L"4", L"5", L"6", L"7", L"8"

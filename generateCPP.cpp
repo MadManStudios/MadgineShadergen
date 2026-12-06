@@ -26,9 +26,11 @@
 
 #include "dxc/Support/D3DReflection.h"
 
+#include "includehandler.h"
+
 extern ReleasePtr<IDxcUtils> library;
 extern ReleasePtr<IDxcCompiler3> compiler;
-extern ReleasePtr<IDxcIncludeHandler> includeHandler;
+extern ReleasePtr<IncludeHandler> includeHandler;
 
 struct FunctionSignature {
 
@@ -346,7 +348,7 @@ int generateConstantBufferStruct(ID3D12ShaderReflectionConstantBuffer* cb, std::
 	return generateStruct(type, size, of, of_cpp, generateMeta, generatedStructs);
 }
 
-int generateCPP(const std::wstring& _filePath, const std::wstring& outFolder, const DxcBuffer& sourceBuffer, std::vector<LPCWSTR> arguments, std::vector<std::wstring> includes, std::map<std::wstring, std::vector<std::wstring>>& profileEntrypoints) {
+int generateCPP(const std::wstring& _filePath, const std::wstring& outFolder, const DxcBuffer& sourceBuffer, std::vector<LPCWSTR> arguments, std::vector<std::wstring> includes, std::map<std::wstring, std::vector<std::wstring>>& profileEntrypoints, bool generateDepFile) {
 
 	std::cout << "CPP ... ";
 
@@ -701,7 +703,19 @@ int generateCPP(const std::wstring& _filePath, const std::wstring& outFolder, co
 
 		of << "}\n";
 
-		std::cout << "Generated " << baseName << "_hlsl.h" << std::endl;;
+		std::cout << "Generated " << baseName << "_hlsl.h" << std::endl;
+
+
+		if (generateDepFile) {
+			std::ofstream depFile{ fileName + ".d" };
+			depFile << converter.to_bytes(outFolder) + '/' + baseName + "_hlsl.h" << " " << converter.to_bytes(outFolder) + '/' + baseName + "_hlsl.cpp:";
+			depFile << " " << filePath;
+			for (const std::wstring& include : includeHandler->mIncludes) {
+				depFile << " " << converter.to_bytes(include);
+			}
+			depFile << std::endl;
+		}
+
 	}
 	else {
 		std::cerr << "Unable to get reflection data from shader." << std::endl;
