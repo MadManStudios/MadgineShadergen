@@ -415,21 +415,8 @@ int generateCPP(const std::wstring& _filePath, const std::wstring& outFolder, co
 
 )";
 
-		of << "#pragma once\n";
-
-		of << R"(
-	#include "Madgine/renderlib.h"
-    #include "Madgine/render/shaderfileobject.h"
-	#include "Meta/math/matrix4.h"
-	#include "Madgine/imageloader/imageloader.h"
-	#include "Madgine/render/rendercontext.h"
-	#include "Madgine/render/texture.h"
-
-)";
-
-		of << "namespace HLSL {\n";
-
-		of << "inline const Engine::Render::ShaderMetadata file_" << baseName << "{\n\
+		of_cpp << "namespace HLSL {\n";
+		of_cpp << "static const Engine::Render::ShaderMetadata file_" << baseName << "{\n\
     \"" << filePath << "\",\n\
     {\n";
 
@@ -440,11 +427,25 @@ int generateCPP(const std::wstring& _filePath, const std::wstring& outFolder, co
 			if (first)
 				first = false;
 			else
-				of << ", \n";
-			of << "        \"" << converter.to_bytes(include) << "\"";
+				of_cpp << ", \n";
+			of_cpp << "        \"" << converter.to_bytes(include) << "\"";
 		}
-		of << "\n    }\n\
-};\n\n";
+		of_cpp << "\n    }\n\
+};\n}\n\n";
+
+		of << "#pragma once\n";
+
+		of << R"(
+	#include "Madgine/renderlib.h"
+    #include "Madgine/renderloaders/shaderfileobject.h"
+	#include "Meta/math/matrix4.h"
+	#include "Madgine/imageloader/imageloader.h"
+	#include "Madgine/render/rendercontext.h"
+	#include "Madgine/render/texture.h"
+
+)";
+
+		of << "namespace HLSL {\n";
 
 		std::map<std::string, UINT> generatedStructs;
 
@@ -569,13 +570,16 @@ int generateCPP(const std::wstring& _filePath, const std::wstring& outFolder, co
 			}
 
 			std::stringstream resourceBlockSignature;
+			std::stringstream resourceBlockTypePack;
 			bool firstResourceBlock = true;
 			for (const ResourceBlock& block : resourceBlocks) {
 
 				if (firstResourceBlock)
 					firstResourceBlock = false;
-				else
+				else {
 					resourceBlockSignature << ", ";
+					resourceBlockTypePack << ", ";
+				}
 				resourceBlockSignature << "{";
 
 				if (!block.mMembers.empty()) {
@@ -668,6 +672,11 @@ int generateCPP(const std::wstring& _filePath, const std::wstring& outFolder, co
 					of_cpp << "    return { context->createResourceBlock({" << returnArguments.str() << "}), std::move(state) };\n";
 					of_cpp << "}\n\n";
 					of_cpp << "}\n\n";
+
+					resourceBlockTypePack << block.mName;
+				}
+				else {
+					resourceBlockTypePack << "void";
 				}
 				resourceBlockSignature << "}";
 			}
@@ -685,23 +694,38 @@ int generateCPP(const std::wstring& _filePath, const std::wstring& outFolder, co
 				return -1;
 			}
 
-			of << "inline Engine::Render::ShaderFileObject<" << patchType(signature->returnType);
+			of_cpp << "namespace HLSL{\n";
+
+			of << "extern Engine::Render::ShaderFileObject<" << patchType(signature->returnType);
+			of_cpp << "Engine::Render::ShaderFileObject<" << patchType(signature->returnType);
 
 			for (std::string param : signature->parameterTypes) {
 				of << ", " << patchType(param);
+				of_cpp << ", " << patchType(param);
 			}
+			of << ", Engine::type_pack<" << resourceBlockTypePack.str() << ">";
+			of_cpp << ", Engine::type_pack<" << resourceBlockTypePack.str() << ">";
 			for (std::string binding : constantBufferBindings) {
 				if (binding.empty()) {
 					of << ", void";
+					of_cpp << ", void";
 				}
 				else {
 					of << ", " << binding;
+					of_cpp << ", " << binding;
 				}
-			}
-			of << "> " << signature->name << " { file_" << baseName << ", \"" << signature->name << "\", {}, {" << resourceBlockSignature.str() << "} };\n";
+			}		
+
+			of << "> " << signature->name << ";\n";
+			of_cpp << "> " << signature->name << " { file_" << baseName << ", \"" << signature->name << "\", {}, {" << resourceBlockSignature.str() << "} };\n";
+
+			of_cpp << "}\n";
+
+			of_cpp << "SHADER(HLSL::" << signature->name << ")\n";
 		}
 
 		of << "}\n";
+
 
 		std::cout << "Generated " << baseName << "_hlsl.h" << std::endl;
 
