@@ -586,6 +586,8 @@ int generateCPP(const std::wstring& _filePath, const std::wstring& outFolder, co
 					of << "struct " << block.mName << " {\n";
 					of_cpp << "METATABLE_BEGIN(HLSL::" << block.mName << ")\n";
 					for (const ResourceMember& member : block.mMembers) {
+						if (member.mName.empty())
+							continue;
 						of << "    ";
 						if (member.isStructured)
 							of << "std::vector<";
@@ -600,6 +602,8 @@ int generateCPP(const std::wstring& _filePath, const std::wstring& outFolder, co
 
 					of_cpp << "SERIALIZETABLE_BEGIN(HLSL::" << block.mName << ")\n";
 					for (const ResourceMember& member : block.mMembers) {
+						if (member.mName.empty())
+							continue;
 						of_cpp << "    FIELD(" << member.mName << ")\n";
 					}
 					of_cpp << "SERIALIZETABLE_END(HLSL::" << block.mName << ")\n\n\n";
@@ -622,41 +626,44 @@ int generateCPP(const std::wstring& _filePath, const std::wstring& outFolder, co
 					bool firstArgument = true;
 					size_t i = 0;
 					for (const ResourceMember& member : block.mMembers) {
-						std::string varName;
-						std::string type;
-						if (member.mType == "Engine::Resources::ImageLoader::Handle") {
-							of_cpp << "    Engine::Render::TexturePtr tex" << i << ";\n";
-							of_cpp << "    if (" << member.mName << "){\n";
-							of_cpp << "        assert(" << member.mName << ".available());\n";
-							of_cpp << "        tex" << i << " = context->createTexture(Engine::Render::TextureType_2D, Engine::Render::TextureFormat::FORMAT_RGBA8_SRGB, " << member.mName << "->mSize, " << member.mName << "->mBuffer); \n";
-							of_cpp << "    }\n";
-							varName = "tex" + std::to_string(i);
-							type = "Texture";
-						}
-						else if(member.isStructured){
-							of_cpp << "    Engine::Render::GPUPtr<" << member.mType << "[]> buf" << i << " = context->allocateBuffer<" << member.mType << "[]>(" << member.mName << ".size());\n";
-							renderThreadInstructions << "        context->renderQueue().queueTask(context->updateBuffer(buf" << i << ", [&](auto &mapped) {\n";
-							renderThreadInstructions << "            std::ranges::copy(data." << member.mName << ", mapped);\n";
-							renderThreadInstructions << "        }));\n";
-							varName = "buf" + std::to_string(i);
-							type = "StructuredBuffer";
-						}
-						else {
-							of_cpp << "    Engine::Render::GPUPtr<" << member.mType << "> buf" << i << " = context->allocateBuffer<" << member.mType << ">();\n";
-							renderThreadInstructions << "        context->renderQueue().queueTask(context->updateBuffer(buf" << i << ", [&](auto &mapped) {\n";							
-							renderThreadInstructions << "            mapped = data." << member.mName << ";\n";
-							renderThreadInstructions << "        }));\n";
-							varName = "buf" + std::to_string(i);
-							type = "ConstantBuffer";
-						}
+
 						if (firstArgument)
 							firstArgument = false;
 						else {
 							returnArguments << ", ";
 							resourceBlockSignature << ", ";
 						}
-						returnArguments << "std::move(" << varName << ")";
-						resourceBlockSignature << "Engine::Render::ResourceBlockType::" << type;
+
+						if (member.mName.empty()) {
+							returnArguments << "{}";
+							resourceBlockSignature << "Engine::Render::ResourceBlockType::ConstantBuffer";
+						}
+						else if (member.mType == "Engine::Resources::ImageLoader::Handle") {
+							of_cpp << "    Engine::Render::TexturePtr tex" << i << ";\n";
+							of_cpp << "    if (" << member.mName << "){\n";
+							of_cpp << "        assert(" << member.mName << ".available());\n";
+							of_cpp << "        tex" << i << " = context->createTexture(Engine::Render::TextureType_2D, Engine::Render::TextureFormat::FORMAT_RGBA8_SRGB, " << member.mName << "->mSize, " << member.mName << "->mBuffer); \n";
+							of_cpp << "    }\n";
+							returnArguments << "std::move(tex" << i << ")";
+							resourceBlockSignature << "Engine::Render::ResourceBlockType::Texture";
+						}
+						else if (member.isStructured) {
+							of_cpp << "    Engine::Render::GPUPtr<" << member.mType << "[]> buf" << i << " = context->allocateBuffer<" << member.mType << "[]>(" << member.mName << ".size());\n";
+							renderThreadInstructions << "        context->renderQueue().queueTask(context->updateBuffer(buf" << i << ", [&](auto &mapped) {\n";
+							renderThreadInstructions << "            std::ranges::copy(data." << member.mName << ", mapped);\n";
+							renderThreadInstructions << "        }));\n";
+							returnArguments << "std::move(buf" << i << ")";
+							resourceBlockSignature << "Engine::Render::ResourceBlockType::StructuredBuffer";
+						}
+						else {
+							of_cpp << "    Engine::Render::GPUPtr<" << member.mType << "> buf" << i << " = context->allocateBuffer<" << member.mType << ">();\n";
+							renderThreadInstructions << "        context->renderQueue().queueTask(context->updateBuffer(buf" << i << ", [&](auto &mapped) {\n";
+							renderThreadInstructions << "            mapped = data." << member.mName << ";\n";
+							renderThreadInstructions << "        }));\n";
+							returnArguments << "std::move(buf" << i << ")";
+							resourceBlockSignature << "Engine::Render::ResourceBlockType::ConstantBuffer";
+						}
+
 						++i;
 					}
 
@@ -714,7 +721,7 @@ int generateCPP(const std::wstring& _filePath, const std::wstring& outFolder, co
 					of << ", " << binding;
 					of_cpp << ", " << binding;
 				}
-			}		
+			}
 
 			of << "> " << signature->name << ";\n";
 			of_cpp << "> " << signature->name << " { file_" << baseName << ", \"" << signature->name << "\", {}, {" << resourceBlockSignature.str() << "} };\n";
